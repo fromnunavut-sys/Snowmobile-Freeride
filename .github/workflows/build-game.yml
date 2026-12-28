@@ -1,0 +1,532 @@
+name: Build Snowmobile Freeride
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.4.1
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Create the first playable game project
+        shell: bash
+        run: |
+          mkdir -p scenes scripts
+
+          if [ ! -f project.godot ]; then
+            cat > project.godot <<'EOF'
+          config_version=5
+
+          [application]
+          config/name="Snowmobile Freeride"
+          run/main_scene="res://scenes/main.tscn"
+          config/features=PackedStringArray("4.4", "GL Compatibility")
+
+          [display]
+          window/size/viewport_width=1280
+          window/size/viewport_height=720
+          window/size/window_width_override=1280
+          window/size/window_height_override=720
+          window/stretch/mode="canvas_items"
+          window/handheld/orientation=1
+
+          [physics]
+          3d/default_gravity=9.8
+
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          environment/defaults/default_clear_color=Color(0.68, 0.79, 0.9, 1)
+          textures/default_filters/use_nearest_mipmap_filter=false
+          EOF
+          fi
+
+          if [ ! -f scenes/main.tscn ]; then
+            cat > scenes/main.tscn <<'EOF'
+          [gd_scene load_steps=2 format=3]
+
+          [ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
+
+          [node name="SnowmobileFreeride" type="Node3D"]
+          script = ExtResource("1_game")
+          EOF
+          fi
+
+          if [ ! -f scripts/snowmobile.gd ]; then
+            cat > scripts/snowmobile.gd <<'EOF'
+          extends CharacterBody3D
+          class_name Snowmobile
+
+          var throttle_input: float = 0.0
+          var steer_input: float = 0.0
+          var brake_input: float = 0.0
+          var current_speed_kmh: float = 0.0
+
+          const ENGINE_FORCE: float = 19.0
+          const BRAKE_FORCE: float = 25.0
+          const DRAG: float = 1.8
+          const TURN_RATE: float = 1.55
+
+          var body_material: StandardMaterial3D
+          var dark_material: StandardMaterial3D
+          var accent_material: StandardMaterial3D
+          var rider_material: StandardMaterial3D
+          var helmet_material: StandardMaterial3D
+
+          func _ready() -> void:
+              floor_snap_length = 0.35
+              body_material = _make_material(Color(0.06, 0.28, 0.48), 0.28, 0.15)
+              dark_material = _make_material(Color(0.035, 0.055, 0.075), 0.65)
+              accent_material = _make_material(Color(0.95, 0.36, 0.08), 0.32, 0.1)
+              rider_material = _make_material(Color(0.95, 0.28, 0.07), 0.55)
+              helmet_material = _make_material(Color(0.92, 0.95, 0.98), 0.2, 0.25)
+
+              var collision := CollisionShape3D.new()
+              var shape := BoxShape3D.new()
+              shape.size = Vector3(1.15, 1.25, 2.65)
+              collision.shape = shape
+              collision.position.y = 0.63
+              add_child(collision)
+
+              _build_sled_visual()
+              _build_rider_visual()
+
+          func _make_material(color: Color, roughness: float = 0.5, metallic: float = 0.0) -> StandardMaterial3D:
+              var material := StandardMaterial3D.new()
+              material.albedo_color = color
+              material.roughness = roughness
+              material.metallic = metallic
+              return material
+
+          func _add_box(parent: Node3D, size: Vector3, pos: Vector3, material: Material, rotation: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+              var mesh_instance := MeshInstance3D.new()
+              var mesh := BoxMesh.new()
+              mesh.size = size
+              mesh_instance.mesh = mesh
+              mesh_instance.material_override = material
+              mesh_instance.position = pos
+              mesh_instance.rotation = rotation
+              parent.add_child(mesh_instance)
+              return mesh_instance
+
+          func _add_sphere(parent: Node3D, radius: float, pos: Vector3, material: Material, scale_value: Vector3 = Vector3.ONE) -> MeshInstance3D:
+              var mesh_instance := MeshInstance3D.new()
+              var mesh := SphereMesh.new()
+              mesh.radius = radius
+              mesh.height = radius * 2.0
+              mesh.radial_segments = 20
+              mesh.rings = 12
+              mesh_instance.mesh = mesh
+              mesh_instance.material_override = material
+              mesh_instance.position = pos
+              mesh_instance.scale = scale_value
+              parent.add_child(mesh_instance)
+              return mesh_instance
+
+          func _build_sled_visual() -> void:
+              _add_box(self, Vector3(0.72, 0.34, 1.9), Vector3(0, 0.77, 0.05), dark_material)
+              _add_box(self, Vector3(0.88, 0.43, 1.05), Vector3(0, 1.02, -0.55), body_material, Vector3(-0.08, 0, 0))
+              _add_box(self, Vector3(0.48, 0.18, 0.78), Vector3(0, 1.16, 0.39), dark_material)
+              _add_box(self, Vector3(0.66, 0.16, 0.44), Vector3(0, 0.48, 0.73), dark_material)
+              _add_box(self, Vector3(0.13, 0.12, 1.22), Vector3(-0.47, 0.25, -1.0), dark_material, Vector3(0, 0.04, 0))
+              _add_box(self, Vector3(0.13, 0.12, 1.22), Vector3(0.47, 0.25, -1.0), dark_material, Vector3(0, -0.04, 0))
+              _add_box(self, Vector3(0.08, 0.08, 0.75), Vector3(0, 1.39, -0.92), accent_material, Vector3(0.28, 0, 0))
+              _add_box(self, Vector3(0.08, 0.08, 0.7), Vector3(0, 1.43, -0.98), dark_material, Vector3(0.28, 0, 0))
+              _add_box(self, Vector3(0.08, 0.08, 0.5), Vector3(-0.38, 1.12, -1.12), accent_material)
+              _add_box(self, Vector3(0.08, 0.08, 0.5), Vector3(0.38, 1.12, -1.12), accent_material)
+
+              var windshield := _add_box(self, Vector3(0.48, 0.38, 0.055), Vector3(0, 1.43, -0.72), helmet_material, Vector3(-0.22, 0, 0))
+              windshield.transparency = 0.28
+
+          func _build_rider_visual() -> void:
+              var torso := _add_sphere(self, 0.36, Vector3(0, 1.65, 0.36), rider_material, Vector3(0.82, 1.45, 0.72))
+              torso.rotation.x = -0.25
+              _add_sphere(self, 0.24, Vector3(0, 2.16, 0.12), helmet_material, Vector3(1.0, 0.95, 1.0))
+              _add_box(self, Vector3(0.11, 0.12, 0.31), Vector3(-0.32, 1.48, -0.12), dark_material, Vector3(0, 0, -0.25))
+              _add_box(self, Vector3(0.11, 0.12, 0.31), Vector3(0.32, 1.48, -0.12), dark_material, Vector3(0, 0, 0.25))
+
+          func set_controls(throttle: float, steer: float, brake: float) -> void:
+              throttle_input = clampf(throttle, 0.0, 1.0)
+              steer_input = clampf(steer, -1.0, 1.0)
+              brake_input = clampf(brake, 0.0, 1.0)
+
+          func _physics_process(delta: float) -> void:
+              var forward := -global_transform.basis.z
+              var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+              var forward_speed := horizontal.dot(forward)
+              var sideways := horizontal - forward * forward_speed
+
+              forward_speed += throttle_input * ENGINE_FORCE * delta
+              forward_speed = move_toward(forward_speed, 0.0, (DRAG + brake_input * BRAKE_FORCE) * delta)
+              sideways = sideways.move_toward(Vector3.ZERO, 5.5 * delta)
+
+              var steering_factor := clampf(absf(forward_speed) / 5.0, 0.12, 1.0)
+              rotation.y -= steer_input * TURN_RATE * steering_factor * delta
+
+              forward = -global_transform.basis.z
+              horizontal = forward * forward_speed + sideways
+              velocity.x = horizontal.x
+              velocity.z = horizontal.z
+
+              if not is_on_floor():
+                  velocity.y -= 9.8 * delta
+              else:
+                  velocity.y = -0.15
+
+              move_and_slide()
+              current_speed_kmh = Vector2(velocity.x, velocity.z).length() * 3.6
+          EOF
+          fi
+
+          if [ ! -f scripts/game.gd ]; then
+            cat > scripts/game.gd <<'EOF'
+          extends Node3D
+
+          var rider: Snowmobile
+          var camera: Camera3D
+          var speed_label: Label
+          var status_label: Label
+          var held_controls := {"left": false, "right": false, "gas": false, "brake": false}
+
+          func _ready() -> void:
+              _create_environment()
+              _create_world()
+              rider = Snowmobile.new()
+              rider.name = "PlayerSnowmobile"
+              rider.position = Vector3(0, 0.05, 8)
+              add_child(rider)
+              _create_camera()
+              _create_hud()
+
+          func _create_environment() -> void:
+              var world_environment := WorldEnvironment.new()
+              var environment := Environment.new()
+              environment.background_mode = Environment.BG_SKY
+              var sky := Sky.new()
+              var sky_material := ProceduralSkyMaterial.new()
+              sky_material.sky_top_color = Color(0.18, 0.34, 0.52)
+              sky_material.sky_horizon_color = Color(0.72, 0.82, 0.91)
+              sky_material.ground_bottom_color = Color(0.35, 0.43, 0.52)
+              sky_material.ground_horizon_color = Color(0.78, 0.84, 0.9)
+              sky.sky_material = sky_material
+              environment.sky = sky
+              environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+              environment.ambient_light_color = Color(0.68, 0.78, 0.9)
+              environment.ambient_light_energy = 0.8
+              environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+              world_environment.environment = environment
+              add_child(world_environment)
+
+              var sun := DirectionalLight3D.new()
+              sun.rotation_degrees = Vector3(-52, -28, 0)
+              sun.light_energy = 1.35
+              sun.shadow_enabled = true
+              add_child(sun)
+
+          func _material(color: Color, roughness: float = 0.9) -> StandardMaterial3D:
+              var material := StandardMaterial3D.new()
+              material.albedo_color = color
+              material.roughness = roughness
+              return material
+
+          func _create_world() -> void:
+              var snow_material := _material(Color(0.83, 0.9, 0.96))
+              var ground_mesh := MeshInstance3D.new()
+              var plane := PlaneMesh.new()
+              plane.size = Vector2(280, 280)
+              plane.subdivide_width = 12
+              plane.subdivide_depth = 12
+              ground_mesh.mesh = plane
+              ground_mesh.material_override = snow_material
+              add_child(ground_mesh)
+
+              var ground_body := StaticBody3D.new()
+              ground_body.position.y = -0.55
+              var ground_collision := CollisionShape3D.new()
+              var ground_shape := BoxShape3D.new()
+              ground_shape.size = Vector3(280, 1.0, 280)
+              ground_collision.shape = ground_shape
+              ground_body.add_child(ground_collision)
+              add_child(ground_body)
+
+              _create_mountain(Vector3(-82, 7, -72), Vector3(30, 27, 32), Color(0.68, 0.78, 0.88))
+              _create_mountain(Vector3(78, 10, -95), Vector3(38, 36, 34), Color(0.72, 0.82, 0.91))
+              _create_mountain(Vector3(-105, 8, 68), Vector3(34, 30, 38), Color(0.7, 0.8, 0.89))
+              _create_mountain(Vector3(104, 6, 76), Vector3(35, 25, 42), Color(0.75, 0.83, 0.91))
+              _create_tree_line()
+              _create_track_markers()
+
+          func _create_mountain(pos: Vector3, size: Vector3, color: Color) -> void:
+              var mountain := MeshInstance3D.new()
+              var sphere := SphereMesh.new()
+              sphere.radius = 1.0
+              sphere.height = 2.0
+              sphere.radial_segments = 18
+              sphere.rings = 10
+              mountain.mesh = sphere
+              mountain.scale = size
+              mountain.position = pos
+              mountain.material_override = _material(color)
+              add_child(mountain)
+
+          func _create_tree_line() -> void:
+              var trunk_material := _material(Color(0.22, 0.18, 0.15))
+              var pine_material := _material(Color(0.12, 0.28, 0.3))
+              for i in range(34):
+                  var x := sin(float(i) * 2.13) * 105.0
+                  var z := cos(float(i) * 1.71) * 108.0
+                  if absf(x) < 22.0 and absf(z) < 30.0:
+                      continue
+                  var tree := Node3D.new()
+                  tree.position = Vector3(x, 0, z)
+                  add_child(tree)
+
+                  var trunk := MeshInstance3D.new()
+                  var trunk_mesh := CylinderMesh.new()
+                  trunk_mesh.top_radius = 0.12
+                  trunk_mesh.bottom_radius = 0.2
+                  trunk_mesh.height = 1.8
+                  trunk.mesh = trunk_mesh
+                  trunk.position.y = 0.9
+                  trunk.material_override = trunk_material
+                  tree.add_child(trunk)
+
+                  for tier in range(3):
+                      var crown := MeshInstance3D.new()
+                      var cone := CylinderMesh.new()
+                      cone.top_radius = 0.0
+                      cone.bottom_radius = 1.05 - float(tier) * 0.18
+                      cone.height = 2.0
+                      cone.radial_segments = 7
+                      crown.mesh = cone
+                      crown.position.y = 2.0 + float(tier) * 0.85
+                      crown.material_override = pine_material
+                      tree.add_child(crown)
+
+          func _create_track_markers() -> void:
+              var marker_material := _material(Color(0.95, 0.38, 0.08), 0.45)
+              for i in range(8):
+                  var marker := MeshInstance3D.new()
+                  var post := CylinderMesh.new()
+                  post.top_radius = 0.07
+                  post.bottom_radius = 0.07
+                  post.height = 2.1
+                  marker.mesh = post
+                  marker.position = Vector3(-12.0 + float(i) * 3.5, 1.05, -18.0)
+                  marker.material_override = marker_material
+                  add_child(marker)
+
+          func _create_camera() -> void:
+              camera = Camera3D.new()
+              camera.current = true
+              camera.fov = 76.0
+              camera.position = Vector3(0, 5, 17)
+              add_child(camera)
+              camera.look_at(Vector3(0, 1, 8), Vector3.UP)
+
+          func _create_hud() -> void:
+              var layer := CanvasLayer.new()
+              add_child(layer)
+              var root := Control.new()
+              root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+              layer.add_child(root)
+
+              status_label = Label.new()
+              status_label.text = "SNOWMOBILE FREERIDE  /  ARCTIC TEST ZONE"
+              status_label.add_theme_font_size_override("font_size", 20)
+              status_label.add_theme_color_override("font_color", Color(0.04, 0.12, 0.2))
+              status_label.position = Vector2(24, 20)
+              root.add_child(status_label)
+
+              speed_label = Label.new()
+              speed_label.text = "000 KM/H"
+              speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+              speed_label.add_theme_font_size_override("font_size", 28)
+              speed_label.add_theme_color_override("font_color", Color(0.03, 0.12, 0.2))
+              speed_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+              speed_label.offset_left = -220
+              speed_label.offset_top = 18
+              speed_label.offset_right = -24
+              speed_label.offset_bottom = 58
+              root.add_child(speed_label)
+
+              _add_control_button(root, "◀", "left", Control.PRESET_BOTTOM_LEFT, 24, -126, 112, -38)
+              _add_control_button(root, "▶", "right", Control.PRESET_BOTTOM_LEFT, 124, -126, 212, -38)
+              _add_control_button(root, "BRAKE", "brake", Control.PRESET_BOTTOM_RIGHT, -218, -126, -118, -38)
+              _add_control_button(root, "GAS", "gas", Control.PRESET_BOTTOM_RIGHT, -112, -142, -22, -38)
+
+              var hint := Label.new()
+              hint.text = "Hold GAS to ride  •  Steer with the left controls"
+              hint.add_theme_font_size_override("font_size", 15)
+              hint.add_theme_color_override("font_color", Color(0.08, 0.18, 0.27))
+              hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+              hint.offset_left = 24
+              hint.offset_top = -30
+              hint.offset_right = 430
+              hint.offset_bottom = -8
+              root.add_child(hint)
+
+          func _add_control_button(root: Control, text_value: String, control_name: String, anchor: int, left: float, top: float, right: float, bottom: float) -> void:
+              var button := Button.new()
+              button.text = text_value
+              button.set_anchors_preset(anchor)
+              button.offset_left = left
+              button.offset_top = top
+              button.offset_right = right
+              button.offset_bottom = bottom
+              button.focus_mode = Control.FOCUS_NONE
+              button.add_theme_font_size_override("font_size", 21)
+              button.add_theme_color_override("font_color", Color.WHITE)
+
+              var normal := StyleBoxFlat.new()
+              normal.bg_color = Color(0.035, 0.12, 0.2, 0.82)
+              normal.corner_radius_top_left = 14
+              normal.corner_radius_top_right = 14
+              normal.corner_radius_bottom_left = 14
+              normal.corner_radius_bottom_right = 14
+              normal.border_width_left = 1
+              normal.border_width_right = 1
+              normal.border_width_top = 1
+              normal.border_width_bottom = 1
+              normal.border_color = Color(0.55, 0.76, 0.9, 0.8)
+              button.add_theme_stylebox_override("normal", normal)
+
+              var pressed := StyleBoxFlat.new()
+              pressed.bg_color = Color(0.08, 0.38, 0.58, 0.95)
+              pressed.corner_radius_top_left = 14
+              pressed.corner_radius_top_right = 14
+              pressed.corner_radius_bottom_left = 14
+              pressed.corner_radius_bottom_right = 14
+              button.add_theme_stylebox_override("pressed", pressed)
+
+              button.button_down.connect(_set_control.bind(control_name, true))
+              button.button_up.connect(_set_control.bind(control_name, false))
+              root.add_child(button)
+
+          func _set_control(control_name: String, is_pressed: bool) -> void:
+              held_controls[control_name] = is_pressed
+
+          func _process(delta: float) -> void:
+              if rider == null:
+                  return
+              var keyboard_throttle := 1.0 if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) else 0.0
+              var keyboard_brake := 1.0 if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) else 0.0
+              var keyboard_steer := 0.0
+              if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+                  keyboard_steer -= 1.0
+              if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+                  keyboard_steer += 1.0
+
+              var throttle := maxf(float(held_controls["gas"]), keyboard_throttle)
+              var brake := maxf(float(held_controls["brake"]), keyboard_brake)
+              var steer := float(held_controls["right"]) - float(held_controls["left"])
+              steer = clampf(steer + keyboard_steer, -1.0, 1.0)
+              rider.set_controls(throttle, steer, brake)
+
+              var camera_offset := rider.global_transform.basis * Vector3(0, 4.8, 10.5)
+              var desired_camera_position := rider.global_position + camera_offset
+              camera.global_position = camera.global_position.lerp(desired_camera_position, 1.0 - exp(-delta * 3.5))
+              camera.look_at(rider.global_position + Vector3(0, 1.15, 0), Vector3.UP)
+              speed_label.text = "%03d KM/H" % int(rider.current_speed_kmh)
+          EOF
+          fi
+
+          if [ ! -f export_presets.cfg ]; then
+            cat > export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android Debug"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/export_format=0
+          gradle_build/min_sdk=""
+          gradle_build/target_sdk=""
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          version/code=1
+          version/name="0.1.0"
+          package/unique_name="com.snowmobilefreeride.game"
+          package/name="Snowmobile Freeride"
+          package/signed=true
+          package/app_category=2
+          package/retain_data_on_uninstall=false
+          screen/immersive_mode=true
+          screen/orientation=1
+          permissions/internet=true
+          EOF
+          fi
+
+          if [ ! -f README.md ]; then
+            cat > README.md <<'EOF'
+          # Snowmobile Freeride
+
+          Original Android snowmobile game prototype built with Godot 4.
+
+          ## Current prototype
+          - Procedural snowy test area
+          - Original placeholder snowmobile and rider
+          - Touchscreen steering, throttle and brake
+          - Third-person follow camera
+          - Android debug APK generated by GitHub Actions
+
+          This is an early playable prototype, not the finished game. Multiplayer, Supabase, production vehicle art, full-world streaming, garage and races are planned development milestones.
+          EOF
+          fi
+
+      - name: Commit generated Godot project files
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add project.godot scenes scripts export_presets.cfg README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Create Snowmobile Freeride Godot prototype"
+            git push
+          else
+            echo "Project files already exist; no generated changes to commit."
+          fi
+
+      - name: Import and validate Godot project
+        shell: bash
+        run: |
+          godot --headless --editor --path . --quit
+
+      - name: Export Android debug APK
+        shell: bash
+        run: |
+          mkdir -p build/android
+          godot --headless --path . --verbose --export-debug "Android Debug" build/android/Snowmobile-Freeride-debug.apk
+          test -s build/android/Snowmobile-Freeride-debug.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Snowmobile-Freeride-Android-Prototype
+          path: build/android/Snowmobile-Freeride-debug.apk
+          if-no-files-found: error
+          retention-days: 14
