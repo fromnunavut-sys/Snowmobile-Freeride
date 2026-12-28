@@ -498,8 +498,9 @@ jobs:
           EOF
           fi
 
-      - name: Commit generated Godot project files
+            - name: Commit generated Godot project files
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -510,7 +511,6 @@ jobs:
           else
             echo "Project files already exist; no generated changes to commit."
           fi
-
       - name: Import and validate Godot project
         shell: bash
         run: |
