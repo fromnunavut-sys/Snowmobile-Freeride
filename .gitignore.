@@ -1,0 +1,13 @@
+.godot/
+.import/
+.export/
+build/
+dist/
+*.apk
+*.aab
+*.keystore
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
