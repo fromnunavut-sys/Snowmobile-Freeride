@@ -272,6 +272,56 @@ jobs:
           set -euo pipefail
           godot --headless --editor --path . --quit
 
+      - name: Diagnose Android export configuration
+        shell: bash
+        run: |
+          set -u
+          echo "=== Java configuration ==="
+          echo "JAVA_HOME=${JAVA_HOME:-<unset>}"
+          if [ -x "${JAVA_HOME:-}/bin/java" ]; then
+            "$JAVA_HOME/bin/java" -version
+          else
+            echo "ERROR: Java executable not found at JAVA_HOME."
+          fi
+
+          echo "=== Android SDK configuration ==="
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          for item in platform-tools platforms build-tools; do
+            if [ -d "${ANDROID_HOME:-}/$item" ]; then
+              echo "FOUND: $ANDROID_HOME/$item"
+              find "$ANDROID_HOME/$item" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
+            else
+              echo "MISSING: $ANDROID_HOME/$item"
+            fi
+          done
+
+          echo "=== Godot Android export templates ==="
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          if [ -d "$TEMPLATE_DIR" ]; then
+            find "$TEMPLATE_DIR" -maxdepth 1 -type f -printf '%f\\n' | sort
+          else
+            echo "ERROR: Export template directory missing: $TEMPLATE_DIR"
+          fi
+
+          echo "=== Debug signing key ==="
+          if [ -f "${GODOT_ANDROID_KEYSTORE_DEBUG_PATH:-}" ]; then
+            echo "FOUND: $GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+            keytool -list -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \\
+              -storepass "${GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD:-}" \\
+              -alias "${GODOT_ANDROID_KEYSTORE_DEBUG_USER:-}"
+          else
+            echo "ERROR: Debug keystore file missing."
+          fi
+
+          echo "=== Godot editor Android settings ==="
+          grep -E 'export/android/(java_sdk_path|android_sdk_path|debug_keystore)' \\
+            "$HOME/.config/godot/editor_settings-4.4.tres" || true
+
+          echo "=== Android export preset ==="
+          grep -E '^(name=|platform=|package/|keystore/|gradle_build/|custom_template/)' \\
+            export_presets.cfg || true
+
       - name: Export Android debug APK
         shell: bash
         run: |
