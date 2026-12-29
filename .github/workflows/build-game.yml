@@ -13,35 +13,70 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.4.1
+    env:
+      ANDROID_HOME: /usr/lib/android-sdk
+      ANDROID_SDK_ROOT: /usr/lib/android-sdk
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Godot Android export environment
+      - name: Configure Android export tools
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.config/godot"
+
+          echo "Checking Java..."
+          test -x "$JAVA_HOME/bin/java"
+          "$JAVA_HOME/bin/java" -version
+
+          echo "Checking Android SDK..."
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms"
+          test -d "$ANDROID_HOME/build-tools"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          echo "Checking Godot export templates..."
           mkdir -p "$HOME/.local/share/godot/export_templates"
-          if [ -d /root/.config/godot ]; then
-            cp -a /root/.config/godot/. "$HOME/.config/godot/"
-          fi
           if [ -d /root/.local/share/godot/export_templates/4.4.1.stable ]; then
             cp -a /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/"
           fi
-          echo "Java:"
-          java -version
-          echo "Godot:"
-          godot --version
-          echo "Android SDK:"
-          if [ -d /usr/lib/android-sdk ]; then
-            echo "/usr/lib/android-sdk"
-          elif [ -n "${ANDROID_SDK_ROOT:-}" ]; then
-            echo "$ANDROID_SDK_ROOT"
-          else
-            echo "Android SDK location will be checked by Godot during export."
+          test -d "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+          echo "Checking Android debug keystore..."
+          if [ ! -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
+          test -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+
+          echo "Configuring Godot Android paths..."
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<'EOF'
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/force_system_user = false
+          EOF
+
+          echo "Godot version:"
+          godot --version
 
       - name: Create Godot prototype project
         shell: bash
@@ -207,7 +242,6 @@ jobs:
           [preset.0.options]
           package/unique_name="com.snowmobilefreeride.game"
           package/name="Snowmobile Freeride"
-
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
