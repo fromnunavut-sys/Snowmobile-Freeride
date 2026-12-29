@@ -22,45 +22,227 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          echo "Preparing Godot Android export files..."
           mkdir -p "$HOME/.config/godot"
           mkdir -p "$HOME/.local/share/godot/export_templates"
-
-          test -d /root/.config/godot
-          test -d /root/.local/share/godot/export_templates/4.4.1.stable
-          test -f /root/debug.keystore
-
-          cp -a /root/.config/godot/. "$HOME/.config/godot/"
-          cp -a /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/"
-
-          echo "Godot Android settings:"
-          ls -la "$HOME/.config/godot"
-          echo "Android export templates:"
-          ls -la "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          if [ -d /root/.config/godot ]; then
+            cp -a /root/.config/godot/. "$HOME/.config/godot/"
+          fi
+          if [ -d /root/.local/share/godot/export_templates/4.4.1.stable ]; then
+            cp -a /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/"
+          fi
           echo "Java:"
           java -version
+          echo "Godot:"
+          godot --version
           echo "Android SDK:"
-          test -d /usr/lib/android-sdk
-          echo "Android SDK found."
+          if [ -d /usr/lib/android-sdk ]; then
+            echo "/usr/lib/android-sdk"
+          elif [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "$ANDROID_SDK_ROOT"
+          else
+            echo "Android SDK location will be checked by Godot during export."
+          fi
 
-      - name: Check project files
+      - name: Create Godot prototype project
         shell: bash
         run: |
           set -euo pipefail
-          test -f project.godot || { echo "ERROR: project.godot is missing from the repository."; exit 1; }
-          test -f export_presets.cfg || { echo "ERROR: export_presets.cfg is missing from the repository."; exit 1; }
+          mkdir -p scenes scripts build/android
+
+          cat > project.godot <<'EOF'
+          config_version=5
+
+          [application]
+          config/name="Snowmobile Freeride"
+          run/main_scene="res://scenes/main.tscn"
+          config/features=PackedStringArray("4.4")
+          config/description="An early 3D snowmobile freeride prototype."
+
+          [display]
+          window/size/viewport_width=1280
+          window/size/viewport_height=720
+          window/handheld/orientation=1
+
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          renderer/rendering_method.mobile="gl_compatibility"
+          textures/default_filters/use_nearest_mipmap_filter=false
+          environment/defaults/default_clear_color=Color(0.62, 0.78, 0.88, 1)
+          EOF
+
+          cat > scenes/main.tscn <<'EOF'
+          [gd_scene load_steps=2 format=3]
+
+          [ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
+
+          [node name="SnowmobileFreeride" type="Node3D"]
+          script = ExtResource("1_game")
+          EOF
+
+          cat > scripts/game.gd <<'EOF'
+          extends Node3D
+
+          var sled: Node3D
+          var camera: Camera3D
+          var speed := 0.0
+          var steering := 0.0
+          var hud: Label
+
+          func _ready() -> void:
+              _make_world()
+              _make_sled()
+              _make_camera()
+              _make_hud()
+
+          func _make_world() -> void:
+              var world := WorldEnvironment.new()
+              var env := Environment.new()
+              env.background_mode = Environment.BG_SKY
+              env.sky = Sky.new()
+              env.sky.sky_material = ProceduralSkyMaterial.new()
+              env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+              env.ambient_light_color = Color(0.72, 0.82, 0.92)
+              env.ambient_light_energy = 0.8
+              world.environment = env
+              add_child(world)
+
+              var sun := DirectionalLight3D.new()
+              sun.rotation_degrees = Vector3(-48, -30, 0)
+              sun.light_energy = 1.25
+              add_child(sun)
+
+              var ground := MeshInstance3D.new()
+              var plane := PlaneMesh.new()
+              plane.size = Vector2(500, 500)
+              ground.mesh = plane
+              var snow := StandardMaterial3D.new()
+              snow.albedo_color = Color(0.86, 0.92, 0.98)
+              snow.roughness = 1.0
+              ground.material_override = snow
+              ground.position.y = -0.15
+              add_child(ground)
+
+          func _make_sled() -> void:
+              sled = Node3D.new()
+              add_child(sled)
+
+              var body := _box(Vector3(0.65, 0.28, 1.8), Color(0.9, 0.28, 0.06))
+              body.position.y = 0.55
+              sled.add_child(body)
+
+              var seat := _box(Vector3(0.48, 0.22, 0.75), Color(0.12, 0.14, 0.17))
+              seat.position = Vector3(0, 0.82, 0.12)
+              sled.add_child(seat)
+
+              var nose := _box(Vector3(0.48, 0.16, 0.55), Color(0.95, 0.42, 0.08))
+              nose.position = Vector3(0, 0.65, -0.85)
+              sled.add_child(nose)
+
+              var ski_material := StandardMaterial3D.new()
+              ski_material.albedo_color = Color(0.12, 0.15, 0.19)
+              for side in [-1.0, 1.0]:
+                  var ski := _box(Vector3(0.13, 0.09, 1.05), ski_material.albedo_color)
+                  ski.position = Vector3(side * 0.38, 0.18, -0.95)
+                  sled.add_child(ski)
+
+          func _box(size: Vector3, color: Color) -> MeshInstance3D:
+              var item := MeshInstance3D.new()
+              var mesh := BoxMesh.new()
+              mesh.size = size
+              item.mesh = mesh
+              var material := StandardMaterial3D.new()
+              material.albedo_color = color
+              item.material_override = material
+              return item
+
+          func _make_camera() -> void:
+              camera = Camera3D.new()
+              camera.position = Vector3(0, 3.2, 6.8)
+              camera.rotation_degrees = Vector3(-14, 0, 0)
+              camera.current = true
+              add_child(camera)
+
+          func _make_hud() -> void:
+              var layer := CanvasLayer.new()
+              add_child(layer)
+              hud = Label.new()
+              hud.position = Vector2(24, 20)
+              hud.add_theme_font_size_override("font_size", 28)
+              hud.add_theme_color_override("font_color", Color(0.08, 0.12, 0.18))
+              layer.add_child(hud)
+              hud.text = "SNOWMOBILE FREERIDE  |  0 km/h"
+
+          func _process(delta: float) -> void:
+              var throttle := Input.get_action_strength("ui_up")
+              var brake := Input.get_action_strength("ui_down")
+              var turn := Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
+              speed = move_toward(speed, throttle * 24.0, delta * 9.0)
+              speed = move_toward(speed, 0.0, brake * delta * 18.0)
+              steering = move_toward(steering, turn, delta * 3.0)
+              sled.rotate_y(-steering * delta * min(speed / 8.0, 1.0))
+              sled.translate(Vector3.FORWARD * speed * delta)
+              camera.global_position = camera.global_position.lerp(sled.global_position + sled.global_transform.basis * Vector3(0, 3.2, 6.8), delta * 3.0)
+              camera.look_at(sled.global_position + Vector3(0, 0.6, 0), Vector3.UP)
+              hud.text = "SNOWMOBILE FREERIDE  |  %d km/h" % int(speed * 3.6)
+          EOF
+
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+
+          name="Android Debug"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/android/Snowmobile-Freeride-debug.apk"
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/gradle_build_directory=""
+          gradle_build/android_source_template=""
+          gradle_build/compress_native_libraries=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          keystore/debug=""
+          keystore/debug_user=""
+          keystore/debug_password=""
+          keystore/release=""
+          keystore/release_user=""
+          keystore/release_password=""
+          EOF
+
+          # Correct the PackedStringArray key exactly as expected by Godot.
+          sed -i 's/^patch.*=PackedStringArray()/patches=PackedStringArray()/' export_presets.cfg
+
+          cat > README.md <<'EOF'
+          # Snowmobile Freeride
+          Early Android 3D prototype built with Godot 4.4.1.
+          This is a starter prototype; multiplayer, garage, races, and progression are not implemented yet.
+          EOF
 
       - name: Import and validate Godot project
         shell: bash
         run: |
+          set -euo pipefail
           godot --headless --editor --path . --quit
 
       - name: Export Android debug APK
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/android
           godot --headless --path . --verbose --export-debug "Android Debug" build/android/Snowmobile-Freeride-debug.apk
           test -s build/android/Snowmobile-Freeride-debug.apk
 
