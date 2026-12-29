@@ -205,9 +205,8 @@ jobs:
           encrypt_directory=false
 
           [preset.0.options]
-
-package/unique_name="com.snowmobilefreeride.game"
-package/name="Snowmobile Freeride"
+          package/unique_name="com.snowmobilefreeride.game"
+          package/name="Snowmobile Freeride"
 
           custom_template/debug=""
           custom_template/release=""
@@ -226,9 +225,6 @@ package/name="Snowmobile Freeride"
           keystore/release_user=""
           keystore/release_password=""
           EOF
-
-          # Correct the PackedStringArray key exactly as expected by Godot.
-          sed -i 's/^patch.*=PackedStringArray()/patches=PackedStringArray()/' export_presets.cfg
 
           cat > README.md <<'EOF'
           # Snowmobile Freeride
