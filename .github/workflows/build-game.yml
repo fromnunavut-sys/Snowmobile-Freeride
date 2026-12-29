@@ -206,6 +206,9 @@ jobs:
 
           [preset.0.options]
 
+package/unique_name="com.snowmobilefreeride.game"
+package/name="Snowmobile Freeride"
+
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
