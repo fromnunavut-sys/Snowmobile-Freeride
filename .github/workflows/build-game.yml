@@ -78,6 +78,51 @@ jobs:
           echo "Godot version:"
           godot --version
 
+      - name: Install required Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "Installing official Android command-line tools..."
+            cd /tmp
+            curl -fL --retry 3 \
+              "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" \
+              -o android-command-line-tools.zip
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  android-command-line-tools.zip" | sha256sum -c -
+            rm -rf /tmp/cmdline-tools-unpacked
+            mkdir -p /tmp/cmdline-tools-unpacked
+            unzip -q android-command-line-tools.zip -d /tmp/cmdline-tools-unpacked
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+            mv /tmp/cmdline-tools-unpacked/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+
+          test -x "$SDKMANAGER"
+          echo "Accepting Android SDK licenses..."
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
+
+          echo "Installing the Android packages required by Godot 4.4..."
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "build-tools;34.0.0" \
+            "platforms;android-34" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
+
+          echo "Verifying required Android SDK components..."
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -d "$ANDROID_HOME/cmake/3.10.2.4988404"
+          test -d "$ANDROID_HOME/ndk/23.2.8568313"
+          echo "Android SDK components are installed."
+
       - name: Create Godot prototype project
         shell: bash
         run: |
