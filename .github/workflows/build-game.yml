@@ -238,9 +238,9 @@ jobs:
               var ground := MeshInstance3D.new()
               ground.mesh = terrain_mesh
               var snow := StandardMaterial3D.new()
-              snow.albedo_color = Color(0.82, 0.89, 0.96)
-              snow.roughness = 0.96
-              snow.metallic = 0.0
+              snow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+              snow.albedo_color = Color(0.91, 0.95, 1.0)
+              snow.roughness = 1.0
               ground.material_override = snow
               add_child(ground)
 
@@ -248,44 +248,83 @@ jobs:
               return terrain_noise.get_noise_2d(x, z) * 2.8
 
           func _make_mountains() -> void:
-              var mountain_material := StandardMaterial3D.new()
-              mountain_material.albedo_color = Color(0.58, 0.68, 0.78)
-              mountain_material.roughness = 1.0
-              var snow_caps := StandardMaterial3D.new()
-              snow_caps.albedo_color = Color(0.91, 0.95, 0.99)
-              snow_caps.roughness = 1.0
+              var rock_material := StandardMaterial3D.new()
+              rock_material.albedo_color = Color(0.43, 0.56, 0.69)
+              rock_material.roughness = 1.0
+              var snow_material := StandardMaterial3D.new()
+              snow_material.albedo_color = Color(0.91, 0.96, 1.0)
+              snow_material.roughness = 1.0
 
               var mountain_positions := [
-                  Vector3(-115, 18, -125), Vector3(-65, 22, -155),
-                  Vector3(25, 20, -145), Vector3(105, 24, -125),
-                  Vector3(145, 17, -65), Vector3(-150, 16, -35),
-                  Vector3(-135, 20, 95), Vector3(135, 22, 105)
+                  Vector3(-125, 0, -155), Vector3(-65, 0, -185),
+                  Vector3(15, 0, -170), Vector3(105, 0, -155),
+                  Vector3(165, 0, -100), Vector3(-170, 0, -55),
+                  Vector3(-145, 0, 115), Vector3(145, 0, 125)
               ]
               for i in range(mountain_positions.size()):
-                  var peak := MeshInstance3D.new()
-                  var cone := CylinderMesh.new()
-                  cone.top_radius = 0.0
-                  cone.bottom_radius = 32.0 + float(i % 3) * 8.0
-                  cone.height = 48.0 + float(i % 4) * 9.0
-                  cone.radial_segments = 7
-                  peak.mesh = cone
-                  peak.material_override = mountain_material
-                  peak.position = mountain_positions[i]
-                  add_child(peak)
-
-                  var cap := MeshInstance3D.new()
-                  var cap_mesh := CylinderMesh.new()
-                  cap_mesh.top_radius = 0.0
-                  cap_mesh.bottom_radius = 12.0 + float(i % 3) * 3.0
-                  cap_mesh.height = 19.0
-                  cap_mesh.radial_segments = 7
-                  cap.mesh = cap_mesh
-                  cap.material_override = snow_caps
-                  cap.position = peak.position + Vector3(0, 24.0 + float(i % 4) * 4.5, 0)
+                  var base := mountain_positions[i]
+                  var height := 48.0 + float(i % 4) * 11.0
+                  var width := 42.0 + float(i % 3) * 10.0
+                  var ridge := _make_mountain_mesh(width, height)
+                  ridge.position = base
+                  ridge.material_override = rock_material
+                  add_child(ridge)
+                  var cap := _make_snow_cap(width * 0.48, height * 0.40)
+                  cap.position = base + Vector3(0, height * 0.60, 0)
+                  cap.material_override = snow_material
                   add_child(cap)
+
+          func _make_mountain_mesh(width: float, height: float) -> MeshInstance3D:
+              var vertices := PackedVector3Array()
+              var indices := PackedInt32Array()
+              var ring_points := 7
+              var rings := [
+                  Vector2(width, 0.0),
+                  Vector2(width * 0.72, height * 0.34),
+                  Vector2(width * 0.43, height * 0.66),
+                  Vector2(width * 0.18, height * 0.88)
+              ]
+              for ring in range(rings.size()):
+                  for point in range(ring_points):
+                      var angle := TAU * float(point) / float(ring_points)
+                      var irregular := 1.0 + 0.12 * sin(float(point * 3 + ring))
+                      vertices.append(Vector3(cos(angle) * rings[ring].x * irregular, rings[ring].y, sin(angle) * rings[ring].x * irregular))
+              var peak_index := vertices.size()
+              vertices.append(Vector3(0, height, 0))
+              for ring in range(rings.size() - 1):
+                  for point in range(ring_points):
+                      var a := ring * ring_points + point
+                      var b := ring * ring_points + (point + 1) % ring_points
+                      var c := (ring + 1) * ring_points + point
+                      var d := (ring + 1) * ring_points + (point + 1) % ring_points
+                      indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
+              var last_ring := (rings.size() - 1) * ring_points
+              for point in range(ring_points):
+                  indices.append_array(PackedInt32Array([last_ring + point, peak_index, last_ring + (point + 1) % ring_points]))
+              var arrays := []
+              arrays.resize(Mesh.ARRAY_MAX)
+              arrays[Mesh.ARRAY_VERTEX] = vertices
+              arrays[Mesh.ARRAY_INDEX] = indices
+              var mesh := ArrayMesh.new()
+              mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+              var item := MeshInstance3D.new()
+              item.mesh = mesh
+              return item
+
+          func _make_snow_cap(width: float, height: float) -> MeshInstance3D:
+              var cap := MeshInstance3D.new()
+              var cap_mesh := SphereMesh.new()
+              cap_mesh.radius = width
+              cap_mesh.height = height
+              cap_mesh.radial_segments = 7
+              cap_mesh.rings = 3
+              cap.mesh = cap_mesh
+              cap.scale = Vector3(1.0, 0.75, 1.0)
+              return cap
 
           func _make_sled() -> void:
               sled = Node3D.new()
+              sled.scale = Vector3(1.45, 1.45, 1.45)
               add_child(sled)
 
               var orange := Color(0.88, 0.20, 0.045)
@@ -360,9 +399,9 @@ jobs:
           func _make_camera() -> void:
               camera = Camera3D.new()
               camera.current = true
-              camera.fov = 72.0
+              camera.fov = 66.0
               add_child(camera)
-              camera.global_position = Vector3(0, 4.2, 9.5)
+              camera.global_position = Vector3(0, 3.4, 7.0)
               camera.look_at(Vector3(0, 0.65, 0), Vector3.UP)
 
           func _make_hud() -> void:
@@ -387,21 +426,41 @@ jobs:
               var layer := CanvasLayer.new()
               layer.layer = 2
               add_child(layer)
-
-              _make_control_button(layer, "LEFT", Vector2(28, 570), "left", Vector2(105, 105))
-              _make_control_button(layer, "RIGHT", Vector2(145, 570), "right", Vector2(105, 105))
-              _make_control_button(layer, "BRAKE", Vector2(895, 570), "brake", Vector2(120, 105))
-              _make_control_button(layer, "THROTTLE", Vector2(1025, 540), "throttle", Vector2(205, 135))
+              var screen := get_viewport().get_visible_rect().size
+              var button_h := clampf(screen.y * 0.19, 82.0, 120.0)
+              var button_w := clampf(screen.x * 0.085, 105.0, 145.0)
+              var margin := clampf(screen.x * 0.025, 20.0, 38.0)
+              var bottom := screen.y - button_h - clampf(screen.y * 0.07, 22.0, 42.0)
+              _make_control_button(layer, "◀", Vector2(margin, bottom), "left", Vector2(button_w, button_h))
+              _make_control_button(layer, "▶", Vector2(margin + button_w + 14.0, bottom), "right", Vector2(button_w, button_h))
+              _make_control_button(layer, "BRAKE", Vector2(screen.x - margin - button_w * 1.15 - 14.0, bottom), "brake", Vector2(button_w * 1.15, button_h))
+              _make_control_button(layer, "THROTTLE", Vector2(screen.x - margin - button_w * 2.0 - 28.0, bottom - 8.0), "throttle", Vector2(button_w * 2.0, button_h + 8.0))
 
           func _make_control_button(layer: CanvasLayer, text_value: String, button_position: Vector2, action: String, button_size: Vector2) -> void:
               var button := Button.new()
               button.text = text_value
               button.position = button_position
               button.size = button_size
-              button.add_theme_font_size_override("font_size", 19)
-              button.add_theme_color_override("font_color", Color(1, 1, 1))
-              button.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
-              button.modulate = Color(0.12, 0.20, 0.28, 0.88)
+              button.add_theme_font_size_override("font_size", 20)
+              button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+              button.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
+              button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+              var normal := StyleBoxFlat.new()
+              normal.bg_color = Color(0.055, 0.12, 0.19, 0.94)
+              normal.corner_radius_top_left = 14
+              normal.corner_radius_top_right = 14
+              normal.corner_radius_bottom_left = 14
+              normal.corner_radius_bottom_right = 14
+              normal.border_width_left = 2
+              normal.border_width_right = 2
+              normal.border_width_top = 2
+              normal.border_width_bottom = 2
+              normal.border_color = Color(0.72, 0.84, 0.96, 0.9)
+              var pressed := normal.duplicate()
+              pressed.bg_color = Color(0.95, 0.28, 0.06, 1.0)
+              button.add_theme_stylebox_override("normal", normal)
+              button.add_theme_stylebox_override("hover", normal)
+              button.add_theme_stylebox_override("pressed", pressed)
               button.button_down.connect(_set_control.bind(action, true))
               button.button_up.connect(_set_control.bind(action, false))
               layer.add_child(button)
@@ -432,7 +491,7 @@ jobs:
                   sled.translate(Vector3.FORWARD * speed * delta)
 
               if camera != null and sled != null:
-                  var camera_target := sled.global_position + sled.global_transform.basis * Vector3(0, 4.0, 9.0)
+                  var camera_target := sled.global_position + sled.global_transform.basis * Vector3(0, 3.2, 6.2)
                   camera.global_position = camera.global_position.lerp(camera_target, min(delta * 3.5, 1.0))
                   camera.look_at(sled.global_position + Vector3(0, 0.7, 0), Vector3.UP)
 
@@ -482,7 +541,7 @@ jobs:
 
           cat > README.md <<'EOF'
           # Snowmobile Freeride
-          Snowmobile Freeride v0.2: improved 3D sled, procedural snow terrain, mountain backdrop, chase camera, and touchscreen driving controls.
+          Snowmobile Freeride v0.3: brighter snow, irregular mountain ridges, larger sled, closer chase camera, and clearer responsive touchscreen controls.
           Multiplayer, garage, races, and progression are planned for later versions.
           EOF
 
