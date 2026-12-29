@@ -252,9 +252,9 @@ jobs:
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
-          keystore/debug=""
-          keystore/debug_user=""
-          keystore/debug_password=""
+          keystore/debug="/root/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
           keystore/release=""
           keystore/release_user=""
           keystore/release_password=""
@@ -290,7 +290,7 @@ jobs:
           for item in platform-tools platforms build-tools; do
             if [ -d "${ANDROID_HOME:-}/$item" ]; then
               echo "FOUND: $ANDROID_HOME/$item"
-              find "$ANDROID_HOME/$item" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
+              find "$ANDROID_HOME/$item" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort
             else
               echo "MISSING: $ANDROID_HOME/$item"
             fi
@@ -299,7 +299,7 @@ jobs:
           echo "=== Godot Android export templates ==="
           TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
           if [ -d "$TEMPLATE_DIR" ]; then
-            find "$TEMPLATE_DIR" -maxdepth 1 -type f -printf '%f\\n' | sort
+            find "$TEMPLATE_DIR" -maxdepth 1 -type f -printf '%f\n' | sort
           else
             echo "ERROR: Export template directory missing: $TEMPLATE_DIR"
           fi
@@ -307,20 +307,16 @@ jobs:
           echo "=== Debug signing key ==="
           if [ -f "${GODOT_ANDROID_KEYSTORE_DEBUG_PATH:-}" ]; then
             echo "FOUND: $GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
-            keytool -list -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \\
-              -storepass "${GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD:-}" \\
-              -alias "${GODOT_ANDROID_KEYSTORE_DEBUG_USER:-}"
+            keytool -list -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -storepass "${GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD:-}" -alias "${GODOT_ANDROID_KEYSTORE_DEBUG_USER:-}"
           else
             echo "ERROR: Debug keystore file missing."
           fi
 
           echo "=== Godot editor Android settings ==="
-          grep -E 'export/android/(java_sdk_path|android_sdk_path|debug_keystore)' \\
-            "$HOME/.config/godot/editor_settings-4.4.tres" || true
+          grep -E 'export/android/(java_sdk_path|android_sdk_path|debug_keystore)' "$HOME/.config/godot/editor_settings-4.4.tres" || true
 
           echo "=== Android export preset ==="
-          grep -E '^(name=|platform=|package/|keystore/|gradle_build/|custom_template/)' \\
-            export_presets.cfg || true
+          grep -E '^(name=|platform=|package/|keystore/|gradle_build/|custom_template/)' export_presets.cfg || true
 
       - name: Export Android debug APK
         shell: bash
