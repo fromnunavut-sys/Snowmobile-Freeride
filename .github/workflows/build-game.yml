@@ -1,9 +1,9 @@
 name: Build Snowmobile Freeride
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,280 +18,42 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Create Godot prototype
+      - name: Set up Godot Android export environment
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p scenes scripts
 
-          cat > project.godot <<'EOF'
-          config_version=5
+          echo "Preparing Godot Android export files..."
+          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          [application]
-          config/name="Snowmobile Freeride"
-          run/main_scene="res://scenes/main.tscn"
-          config/features=PackedStringArray("4.4", "GL Compatibility")
+          test -d /root/.config/godot
+          test -d /root/.local/share/godot/export_templates/4.4.1.stable
+          test -f /root/debug.keystore
 
-          [display]
-          window/size/viewport_width=1280
-          window/size/viewport_height=720
-          window/handheld/orientation=1
+          cp -a /root/.config/godot/. "$HOME/.config/godot/"
+          cp -a /root/.local/share/godot/export_templates/4.4.1.stable "$HOME/.local/share/godot/export_templates/"
 
-          [physics]
-          3d/default_gravity=9.8
+          echo "Godot Android settings:"
+          ls -la "$HOME/.config/godot"
+          echo "Android export templates:"
+          ls -la "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          echo "Java:"
+          java -version
+          echo "Android SDK:"
+          test -d /usr/lib/android-sdk
+          echo "Android SDK found."
 
-          [rendering]
-          renderer/rendering_method="gl_compatibility"
-          renderer/rendering_method.mobile="gl_compatibility"
-          environment/defaults/default_clear_color=Color(0.68, 0.79, 0.9, 1)
-          EOF
-
-          cat > scenes/main.tscn <<'EOF'
-          [gd_scene load_steps=2 format=3]
-
-          [ext_resource type="Script" path="res://scripts/game.gd" id="1"]
-
-          [node name="Main" type="Node3D"]
-          script = ExtResource("1")
-          EOF
-
-          cat > scripts/game.gd <<'EOF'
-          extends Node3D
-
-          var sled: CharacterBody3D
-          var camera: Camera3D
-          var speed_label: Label
-          var gas := false
-          var brake := false
-          var left := false
-          var right := false
-
-          func _ready() -> void:
-              _make_world()
-              _make_sled()
-              _make_camera()
-              _make_hud()
-
-          func _mat(color: Color) -> StandardMaterial3D:
-              var m := StandardMaterial3D.new()
-              m.albedo_color = color
-              m.roughness = 0.9
-              return m
-
-          func _box(parent: Node3D, size: Vector3, pos: Vector3, material: Material) -> void:
-              var mesh := MeshInstance3D.new()
-              var shape := BoxMesh.new()
-              shape.size = size
-              mesh.mesh = shape
-              mesh.position = pos
-              mesh.material_override = material
-              parent.add_child(mesh)
-
-          func _make_world() -> void:
-              var ground := MeshInstance3D.new()
-              var plane := PlaneMesh.new()
-              plane.size = Vector2(280, 280)
-              ground.mesh = plane
-              ground.material_override = _mat(Color(0.86, 0.92, 0.97))
-              add_child(ground)
-
-              var ground_body := StaticBody3D.new()
-              ground_body.position.y = -0.55
-              var collision := CollisionShape3D.new()
-              var shape := BoxShape3D.new()
-              shape.size = Vector3(280, 1, 280)
-              collision.shape = shape
-              ground_body.add_child(collision)
-              add_child(ground_body)
-
-              for i in range(12):
-                  var mountain := MeshInstance3D.new()
-                  var sphere := SphereMesh.new()
-                  sphere.radius = 1.0
-                  sphere.height = 2.0
-                  mountain.mesh = sphere
-                  mountain.scale = Vector3(12.0 + float(i % 4) * 4.0, 10.0 + float(i % 3) * 5.0, 14.0)
-                  mountain.position = Vector3(float((i * 37) % 190) - 95.0, 3.0, float((i * 53) % 190) - 95.0)
-                  mountain.material_override = _mat(Color(0.68, 0.79, 0.88))
-                  add_child(mountain)
-
-              var world_env := WorldEnvironment.new()
-              var env := Environment.new()
-              env.background_mode = Environment.BG_SKY
-              var sky := Sky.new()
-              var sky_mat := ProceduralSkyMaterial.new()
-              sky_mat.sky_top_color = Color(0.18, 0.34, 0.52)
-              sky_mat.sky_horizon_color = Color(0.72, 0.82, 0.91)
-              sky.sky_material = sky_mat
-              env.sky = sky
-              env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-              env.ambient_light_color = Color(0.7, 0.8, 0.9)
-              env.ambient_light_energy = 0.8
-              world_env.environment = env
-              add_child(world_env)
-
-              var sun := DirectionalLight3D.new()
-              sun.rotation_degrees = Vector3(-50, -25, 0)
-              sun.light_energy = 1.25
-              add_child(sun)
-
-          func _make_sled() -> void:
-              sled = CharacterBody3D.new()
-              sled.position = Vector3(0, 0.05, 8)
-              add_child(sled)
-
-              var collision := CollisionShape3D.new()
-              var shape := BoxShape3D.new()
-              shape.size = Vector3(1.1, 1.2, 2.5)
-              collision.shape = shape
-              collision.position.y = 0.65
-              sled.add_child(collision)
-
-              var dark := _mat(Color(0.035, 0.055, 0.075))
-              var blue := _mat(Color(0.06, 0.28, 0.48))
-              var orange := _mat(Color(0.95, 0.36, 0.08))
-              _box(sled, Vector3(0.75, 0.35, 1.9), Vector3(0, 0.75, 0), dark)
-              _box(sled, Vector3(0.9, 0.45, 1.0), Vector3(0, 1.0, -0.5), blue)
-              _box(sled, Vector3(0.12, 0.12, 1.2), Vector3(-0.48, 0.25, -0.9), dark)
-              _box(sled, Vector3(0.12, 0.12, 1.2), Vector3(0.48, 0.25, -0.9), dark)
-              _box(sled, Vector3(0.08, 0.08, 0.7), Vector3(0, 1.35, -0.9), orange)
-              _box(sled, Vector3(0.5, 0.65, 0.5), Vector3(0, 1.65, 0.25), orange)
-              _box(sled, Vector3(0.38, 0.38, 0.38), Vector3(0, 2.15, 0.15), dark)
-
-          func _make_camera() -> void:
-              camera = Camera3D.new()
-              camera.current = true
-              camera.fov = 76
-              camera.position = Vector3(0, 5, 18)
-              add_child(camera)
-              camera.look_at(Vector3(0, 1, 8), Vector3.UP)
-
-          func _button(parent: Control, label: String, key: String, anchor: int, rect: Rect2) -> void:
-              var b := Button.new()
-              b.text = label
-              b.set_anchors_preset(anchor)
-              b.offset_left = rect.position.x
-              b.offset_top = rect.position.y
-              b.offset_right = rect.position.x + rect.size.x
-              b.offset_bottom = rect.position.y + rect.size.y
-              b.focus_mode = Control.FOCUS_NONE
-              b.button_down.connect(_set_control.bind(key, true))
-              b.button_up.connect(_set_control.bind(key, false))
-              parent.add_child(b)
-
-          func _set_control(key: String, pressed: bool) -> void:
-              set(key, pressed)
-
-          func _make_hud() -> void:
-              var layer := CanvasLayer.new()
-              add_child(layer)
-              var root := Control.new()
-              root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-              layer.add_child(root)
-
-              var title := Label.new()
-              title.text = "SNOWMOBILE FREERIDE  /  ARCTIC TEST ZONE"
-              title.position = Vector2(24, 20)
-              title.add_theme_font_size_override("font_size", 20)
-              root.add_child(title)
-
-              speed_label = Label.new()
-              speed_label.text = "000 KM/H"
-              speed_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-              speed_label.offset_left = -210
-              speed_label.offset_top = 18
-              speed_label.offset_right = -24
-              speed_label.offset_bottom = 58
-              speed_label.add_theme_font_size_override("font_size", 28)
-              root.add_child(speed_label)
-
-              _button(root, "◀", "left", Control.PRESET_BOTTOM_LEFT, Rect2(24, -118, 86, 86))
-              _button(root, "▶", "right", Control.PRESET_BOTTOM_LEFT, Rect2(120, -118, 86, 86))
-              _button(root, "BRAKE", "brake", Control.PRESET_BOTTOM_RIGHT, Rect2(-210, -118, 90, 86))
-              _button(root, "GAS", "gas", Control.PRESET_BOTTOM_RIGHT, Rect2(-110, -118, 86, 86))
-
-          func _process(delta: float) -> void:
-              if sled == null:
-                  return
-              var throttle := 1.0 if gas or Input.is_key_pressed(KEY_W) else 0.0
-              var braking := 1.0 if brake or Input.is_key_pressed(KEY_S) else 0.0
-              var steering := float(right) - float(left)
-              if Input.is_key_pressed(KEY_A):
-                  steering -= 1.0
-              if Input.is_key_pressed(KEY_D):
-                  steering += 1.0
-
-              var forward := -sled.global_transform.basis.z
-              var speed := sled.velocity.dot(forward)
-              speed += throttle * 18.0 * delta
-              speed = move_toward(speed, 0.0, (1.6 + braking * 24.0) * delta)
-              sled.rotation.y -= clampf(steering, -1.0, 1.0) * clampf(absf(speed) / 5.0, 0.12, 1.0) * 1.5 * delta
-              forward = -sled.global_transform.basis.z
-              sled.velocity.x = forward.x * speed
-              sled.velocity.z = forward.z * speed
-              if not sled.is_on_floor():
-                  sled.velocity.y -= 9.8 * delta
-              else:
-                  sled.velocity.y = -0.1
-              sled.move_and_slide()
-
-              var target := sled.global_position + sled.global_transform.basis * Vector3(0, 4.8, 10.5)
-              camera.global_position = camera.global_position.lerp(target, 1.0 - exp(-delta * 3.5))
-              camera.look_at(sled.global_position + Vector3(0, 1.1, 0), Vector3.UP)
-              speed_label.text = "%03d KM/H" % int(Vector2(sled.velocity.x, sled.velocity.z).length() * 3.6)
-          EOF
-
-          cat > export_presets.cfg <<'EOF'
-          [preset.0]
-          name="Android Debug"
-          platform="Android"
-          runnable=true
-          dedicated_server=false
-          custom_features=""
-          export_filter="all_resources"
-          include_filter=""
-          exclude_filter=""
-          export_path=""
-          encryption_include_filters=""
-          encryption_exclude_filters=""
-          encrypt_pck=false
-          encrypt_directory=false
-
-          [preset.0.options]
-          custom_template/debug=""
-          custom_template/release=""
-          gradle_build/use_gradle_build=false
-          gradle_build/export_format=0
-          gradle_build/min_sdk=""
-          gradle_build/target_sdk=""
-          architectures/armeabi-v7a=false
-          architectures/arm64-v8a=true
-          version/code=1
-          version/name="0.1.0"
-          package/unique_name="com.snowmobilefreeride.game"
-          package/name="Snowmobile Freeride"
-          package/signed=true
-          package/app_category=2
-          package/retain_data_on_uninstall=false
-          screen/immersive_mode=true
-          screen/orientation=1
-          permissions/internet=true
-          EOF
-
-          cat > README.md <<'EOF'
-          # Snowmobile Freeride
-
-          Early Android prototype made with Godot 4.
-
-          Current prototype: a procedural snowy test area, placeholder snowmobile and rider, touchscreen steering/throttle/brake, and a third-person follow camera.
-
-          Multiplayer, persistent profiles, garage, races, and the full connected world are future development milestones and are not included in this prototype.
-          EOF
+      - name: Check project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f project.godot || { echo "ERROR: project.godot is missing from the repository."; exit 1; }
+          test -f export_presets.cfg || { echo "ERROR: export_presets.cfg is missing from the repository."; exit 1; }
 
       - name: Import and validate Godot project
         shell: bash
         run: |
-          set -euo pipefail
           godot --headless --editor --path . --quit
 
       - name: Export Android debug APK
